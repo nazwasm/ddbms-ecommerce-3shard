@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DDBMS E-Commerce Dashboard</title>
+  <style>
+    :root { --bg: #f6f8fa; --card: #ffffff; --border: #d8dee4; --primary: #2563eb; --text: #1f2937; --muted: #6b7280; --ok: #16a34a; --err: #dc2626; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1080px; margin: 0 auto; }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; }
+    .subtitle { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; width: 100%; flex: 1; min-width: 80px; }
+    button { background: var(--primary); color: #fff; border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 0.9rem; font-weight: 500; }
+    button.secondary { background: #4b5563; }
+    pre { background: #111827; color: #e5e7eb; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 0.82rem; max-height: 220px; margin: 8px 0 0; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .up { background: #dcfce7; color: var(--ok); }
+    .down { background: #fee2e2; color: var(--err); }
+    .shard-list { display: flex; gap: 10px; flex-wrap: wrap; }
+    .shard-box { flex: 1; min-width: 140px; border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>DDBMS E-Commerce — Multi-Shard Dashboard</h1>
+    <p class="subtitle">Demo Sharding (MD5), Replikasi Produk (Failover + 2PC), Agregasi Map-Reduce, dan Transfer Lintas Shard (2PC)</p>
+
+    <div class="card" style="margin-bottom: 16px;">
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <h2 style="margin: 0;">Status Shard &amp; Distribusi Data</h2>
+        <div class="row" style="margin: 0;">
+          <button onclick="loadOverview()">Refresh Status</button>
+          <button class="secondary" onclick="loadAnalytics()">Cek Agregasi Global</button>
+        </div>
+      </div>
+      <div id="shardCards" class="shard-list" style="margin-top: 12px;">Memuat...</div>
+      <pre id="overviewOut" style="display:none;"></pre>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1. Single-Shard Lookup &amp; Local JOIN</h2>
+        <div class="row">
+          <input id="custId" type="number" value="7" placeholder="Customer ID" />
+          <button onclick="lookupCustomer()">Cari Customer</button>
+          <button class="secondary" onclick="lookupOrders()">Lihat Orders</button>
+        </div>
+        <pre id="custOut">Klik "Cari Customer" untuk melihat shard tujuan.</pre>
+      </div>
+
+      <div class="card">
+        <h2>2. Transaksi Lintas Shard (2PC Transfer)</h2>
+        <div class="row">
+          <input id="txFrom" type="number" value="1" placeholder="From ID" />
+          <input id="txTo" type="number" value="2" placeholder="To ID" />
+          <input id="txAmt" type="number" value="250" placeholder="Jumlah" />
+        </div>
+        <div class="row">
+          <button onclick="doTransfer()">Kirim Transfer 2PC</button>
+          <button class="secondary" onclick="checkTotalBalance()">Cek Total Balance</button>
+        </div>
+        <pre id="txOut">Saldo awal tiap pelanggan: 1000.</pre>
+      </div>
+
+      <div class="card">
+        <h2>3. Produk Replikasi (Failover Read &amp; 2PC Write)</h2>
+        <div class="row">
+          <button onclick="loadProducts()">Ambil /products (Failover)</button>
+        </div>
+        <div class="row">
+          <input id="prodId" type="number" placeholder="ID Baru" />
+          <input id="prodName" type="text" placeholder="Nama Produk" />
+          <input id="prodPrice" type="number" placeholder="Harga" />
+          <button class="secondary" onclick="addProduct()">Tambah (2PC)</button>
+        </div>
+        <pre id="prodOut">Klik "Ambil /products" untuk melihat shard yang melayani.</pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fmt = (obj) => JSON.stringify(obj, null, 2);
+
+    async function loadOverview() {
+      const res = await fetch('/stats');
+      const data = await res.json();
+      const wrap = document.getElementById('shardCards');
+      wrap.innerHTML = data.shards.map((s) => `
+        <div class="shard-box">
+          <div><strong>Shard ${s.shard}</strong> <span class="badge ${s.status}">${s.status.toUpperCase()}</span></div>
+          ${s.status === 'up'
+            ? `<div style="font-size:0.85rem;margin-top:6px;color:#4b5563;">Customers: <b>${s.customers}</b><br/>Orders: <b>${s.orders}</b><br/>Products: <b>${s.products}</b></div>`
+            : `<div style="font-size:0.8rem;margin-top:6px;color:#dc2626;">${s.error}</div>`}
+        </div>
+      `).join('');
+    }
+
+    async function loadAnalytics() {
+      const out = document.getElementById('overviewOut');
+      out.style.display = 'block';
+      const res = await fetch('/analytics/summary');
+      out.textContent = fmt(await res.json());
+    }
+
+    async function lookupCustomer() {
+      const id = document.getElementById('custId').value;
+      const res = await fetch(`/customers/${id}`);
+      document.getElementById('custOut').textContent = fmt(await res.json());
+    }
+
+    async function lookupOrders() {
+      const id = document.getElementById('custId').value;
+      const res = await fetch(`/customers/${id}/orders`);
+      document.getElementById('custOut').textContent = fmt(await res.json());
+    }
+
+    async function doTransfer() {
+      const body = {
+        from: Number(document.getElementById('txFrom').value),
+        to: Number(document.getElementById('txTo').value),
+        amount: Number(document.getElementById('txAmt').value)
+      };
+      const res = await fetch('/transfer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      document.getElementById('txOut').textContent = fmt(await res.json());
+    }
+
+    async function checkTotalBalance() {
+      const res = await fetch('/total-balance');
+      document.getElementById('txOut').textContent = fmt(await res.json());
+    }
+
+    async function loadProducts() {
+      const res = await fetch('/products');
+      document.getElementById('prodOut').textContent = fmt(await res.json());
+    }
+
+    async function addProduct() {
+      const body = {
+        id: Number(document.getElementById('prodId').value),
+        name: document.getElementById('prodName').value,
+        price: Number(document.getElementById('prodPrice').value)
+      };
+      const res = await fetch('/products', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      document.getElementById('prodOut').textContent = fmt(await res.json());
+      loadOverview();
+    }
+
+    loadOverview();
+  </script>
+</body>
+</html>

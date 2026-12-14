@@ -1,0 +1,14 @@
+{
+  "name": "ddbms-ecommerce-3shard",
+  "version": "1.0.0",
+  "description": "Aplikasi web e-commerce berbasis database terdistribusi 3 shard (PostgreSQL + Docker Compose + 2PC)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node seed.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pg": "^8.13.1"
+  }
+}
